@@ -1,0 +1,27 @@
+{
+  "name": "leap-browser",
+  "version": "0.1.0",
+  "description": "Browser hand tracking directly from the Leap Motion WebSocket service (ws://127.0.0.1:6437). No Python, no build step.",
+  "type": "module",
+  "main": "leap-browser.js",
+  "module": "leap-browser.js",
+  "exports": {
+    ".": "./leap-browser.js"
+  },
+  "files": [
+    "leap-browser.js"
+  ],
+  "sideEffects": false,
+  "keywords": [
+    "leap-motion",
+    "ultraleap",
+    "hand-tracking",
+    "websocket",
+    "browser"
+  ],
+  "license": "MIT",
+  "scripts": {
+    "demo": "npx --yes serve .",
+    "dev": "npx --yes live-server --port=3000 --open=leap-demo.html"
+  }
+}

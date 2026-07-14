@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Leap Motion - Browser Hand Tracking Demo</title>
+<style>
+  :root { color-scheme: dark; }
+  body {
+    margin: 0; font-family: system-ui, sans-serif; background: #0d1117; color: #e6edf3;
+    display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 16px;
+  }
+  h1 { font-size: 1.1rem; margin: 4px 0; font-weight: 600; }
+  #status { font-size: 0.85rem; padding: 4px 10px; border-radius: 999px; background: #21262d; }
+  #status.connected { background: #1a7f37; }
+  #status.connecting { background: #9e6a03; }
+  #status.disconnected { background: #a40e26; }
+  canvas { background: #010409; border: 1px solid #30363d; border-radius: 8px; display: block; }
+  #info { font-size: 0.8rem; color: #8b949e; white-space: pre; min-height: 3em; }
+</style>
+</head>
+<body>
+  <h1>Leap Motion &rarr; Browser (ws://127.0.0.1:6437)</h1>
+  <div id="status">idle</div>
+  <canvas id="canvas" width="640" height="480"></canvas>
+  <div id="info">Hold a hand over the sensor...</div>
+
+<script type="module">
+import { LeapHandSource, FINGER_NAMES, FINGER_JOINTS, normalizePoint, handAngles }
+  from "./leap-browser.js";
+
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+const statusEl = document.getElementById("status");
+const infoEl = document.getElementById("info");
+
+const MIRROR = true;      // mirror X so it reads like a mirror
+const TO_DEG = 180 / Math.PI;
+
+// A generous display volume (mm) so the hand appears smaller and has room to
+// move without clipping. Wider than the package default; roughly canvas 4:3.
+// Enlarge `size` if the hand still reaches the edges too soon.
+const DISPLAY_BOX = { center: [0, 250, 0], size: [560, 420, 400] };
+const MARGIN = 0.06;      // keep drawing inset from the canvas edges
+
+function setStatus(s) {
+  statusEl.textContent = s;
+  statusEl.className = s;
+}
+
+// Size the canvas to fill most of the window, keeping the display box's 4:3.
+function resizeCanvas() {
+  const maxW = Math.min(window.innerWidth - 32, 1280);
+  const maxH = window.innerHeight - 170; // leave room for title/status/info
+  let w = maxW;
+  let h = (w * 3) / 4;
+  if (h > maxH) { h = maxH; w = (h * 4) / 3; }
+  canvas.width = Math.round(w);
+  canvas.height = Math.round(h);
+}
+window.addEventListener("resize", resizeCanvas);
+resizeCanvas();
+
+// Project raw Leap mm -> canvas using the package's interaction-box normalizer
+// (no magic scale factors), then inset by MARGIN so the hand stays on screen.
+function project(p) {
+  const n = normalizePoint(p, DISPLAY_BOX); // [0,1], y up, unclamped
+  const nx = MIRROR ? 1 - n.x : n.x;
+  const w = canvas.width * (1 - 2 * MARGIN);
+  const h = canvas.height * (1 - 2 * MARGIN);
+  return {
+    x: canvas.width * MARGIN + nx * w,
+    y: canvas.height * MARGIN + (1 - n.y) * h, // flip y for screen
+  };
+}
+
+function dot(pt, r, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function draw(hands) {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (!hands.length) return;
+
+  for (const h of hands) {
+    const wrist = project(h.wrist);
+    const palm = project(h.palmPosition);
+
+    // palm + wrist
+    ctx.strokeStyle = "#30363d";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(wrist.x, wrist.y);
+    ctx.lineTo(palm.x, palm.y);
+    ctx.stroke();
+    dot(wrist, 5, "#f0883e");
+
+    for (const finger of h.fingers) {
+      // polyline through the finger's joints (carp -> tip)
+      const joints = FINGER_JOINTS.map((name) => project(finger[name]));
+
+      // palm fan: wrist -> finger base
+      ctx.strokeStyle = "#1f6feb";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(wrist.x, wrist.y);
+      ctx.lineTo(joints[0].x, joints[0].y);
+      for (let i = 1; i < joints.length; i++) ctx.lineTo(joints[i].x, joints[i].y);
+      ctx.stroke();
+
+      // joints, brighter if extended
+      const color = finger.extended ? "#3fb950" : "#238636";
+      for (const j of joints) dot(j, 4, color);
+    }
+
+    // label with rich data + orientation helper
+    const a = handAngles(h);
+    ctx.fillStyle = "#e6edf3";
+    ctx.font = "12px system-ui";
+    ctx.fillText(
+      `${h.type}  grab ${h.grabStrength.toFixed(2)}  pinch ${h.pinchStrength.toFixed(2)}  roll ${(a.roll * TO_DEG).toFixed(0)}°`,
+      palm.x + 10,
+      palm.y,
+    );
+  }
+}
+
+const leap = new LeapHandSource({
+  onStatus: setStatus,
+  onFrame: ({ hands, frameRate }) => {
+    draw(hands);
+    if (hands.length === 0) {
+      infoEl.textContent = `Streaming @ ${Math.round(frameRate || 0)} fps\nNo hands in view.`;
+      return;
+    }
+    infoEl.textContent = hands.map((h) => {
+      const up = h.fingers.filter((f) => f.extended).map((f) => FINGER_NAMES[f.type]);
+      return `${h.type} hand: ${up.length}/5 up [${up.join(", ")}] | grab ${h.grabStrength.toFixed(2)} | pinch ${h.pinchStrength.toFixed(2)} | fps ${Math.round(frameRate || 0)}`;
+    }).join("\n");
+  },
+});
+
+leap.connect();
+</script>
+</body>
+</html>
